@@ -5,10 +5,15 @@ import { getSupabase } from "../lib/supabase";
 
 // ─── Version & release notes ────────────────────────────────────────────────
 // Bump APP_VERSION +0.01 each push and add a CHANGELOG entry for notable changes.
-const APP_VERSION = "2.88";
+const APP_VERSION = "2.89";
 // Mark an entry `major:true` for a significant release — only those auto-pop the What's New
 // screen on open. Minor +0.01 pushes (major omitted) update the list silently.
 const CHANGELOG = [
+  { v:"2.89", title:"Add your own meals to the planner", major:true, items:[
+    "In the Planner, tap a slot and choose ✏️ Your own meal to type in anything — leftovers, eating out, a quick bowl of oats",
+    "Add ingredients if you like (one per line) and they go on your grocery list with everything else",
+    "Meals you've typed before show up as quick picks, and you can tap one in the plan to change it"
+  ]},
   { v:"2.88", title:"Finds the full recipe on the web", major:true, items:[
     "When a Facebook or Instagram link doesn't include the method (or can't be read at all), the app searches the web for where the creator wrote the recipe out — their YouTube description, website or recipe sites",
     "Only used when it's actually found in search results — it never makes a recipe up from the title",
@@ -2643,12 +2648,23 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
   const[recipeModal,setRecipeModal]=useState(null);
   const[showGrocery,setShowGrocery]=useState(false);
   const[weekOffset,setWeekOffset]=useState(0);
+  const[ownMeal,setOwnMeal]=useState(null); // {title,ingredients} while typing your own meal
 
   const weekKey=weekOffset===0?"":`w${weekOffset}_`;
   function planKey(day,meal){return`${weekKey}${day}_${meal}`;}
-  function assign(day,meal,id){const u={...planner,[planKey(day,meal)]:id};setPlanner(u);save(KEYS.p,u);setPicking(null);}
+  function assign(day,meal,id){const u={...planner,[planKey(day,meal)]:id};setPlanner(u);save(KEYS.p,u);setPicking(null);setOwnMeal(null);}
+  // Your own meal: stored in the slot as {custom:true,title,ingredients:[...]} instead of a recipe id
+  function assignOwn(day,meal,m){
+    const title=(m.title||"").trim();if(!title)return;
+    const ingredients=(Array.isArray(m.ingredients)?m.ingredients:String(m.ingredients||"").split("\n")).map(x=>x.trim()).filter(Boolean);
+    assign(day,meal,{custom:true,title,ingredients});
+  }
+  function openPicker(day,meal){setPicking({day,meal});setSearch("");setOwnMeal(null);}
+  function editOwn(day,meal,c){setPicking({day,meal});setSearch("");setOwnMeal({title:c.title,ingredients:(c.ingredients||[]).join("\n")});}
   function clear(day,meal){const u={...planner};delete u[planKey(day,meal)];setPlanner(u);save(KEYS.p,u);}
-  function get(day,meal){const id=planner[planKey(day,meal)];return id?recipes.find(r=>r.id===id):null;}
+  function get(day,meal){const v=planner[planKey(day,meal)];if(!v)return null;if(typeof v==="object")return v.custom&&v.title?{...v,id:`own_${v.title}`}:null;return recipes.find(r=>r.id===v)||null;}
+  // Own meals typed before (any week), newest-looking first, for quick re-use
+  const pastOwn=[...new Map(Object.values(planner).filter(v=>v&&typeof v==="object"&&v.custom&&v.title).map(v=>[v.title.toLowerCase(),v])).values()];
   const weekLabel=weekOffset===0?"This Week":weekOffset===1?"Next Week":weekOffset===-1?"Last Week":`Week ${weekOffset>0?"+":""}${weekOffset}`;
 
   function buildGroceryList(){
@@ -2715,22 +2731,22 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
               <div style={{height:3,background:`linear-gradient(90deg,var(--moss),var(--sage))`}}/>
               <div style={{padding:"11px 14px 4px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                 <span className="serif" style={{fontWeight:600,fontSize:15,color:"var(--forest)"}}>{day}</span>
-                <button onClick={()=>setPicking({day,meal:MEALS[0]})} style={{background:"none",border:"none",color:"var(--sage)",fontSize:20,cursor:"pointer",lineHeight:1,padding:"0 2px"}}>+</button>
+                <button onClick={()=>openPicker(day,MEALS[0])} style={{background:"none",border:"none",color:"var(--sage)",fontSize:20,cursor:"pointer",lineHeight:1,padding:"0 2px"}}>+</button>
               </div>
               {MEALS.map(meal=>{
                 const r=get(day,meal);
                 if(!r) return(
-                  <div key={meal} onClick={()=>setPicking({day,meal})} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 14px",cursor:"pointer",borderTop:"1px solid var(--sage-pale)",opacity:.5}}>
+                  <div key={meal} onClick={()=>openPicker(day,meal)} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 14px",cursor:"pointer",borderTop:"1px solid var(--sage-pale)",opacity:.5}}>
                     <div style={{width:36,height:36,borderRadius:8,background:"var(--sage-pale)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14}}>+</div>
                     <div style={{fontSize:12,color:"var(--mist)",fontWeight:500}}>{meal}</div>
                   </div>
                 );
                 return(
-                  <div key={meal} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 14px",borderTop:"1px solid var(--sage-pale)",cursor:"pointer"}} onClick={()=>setRecipeModal(r)}>
-                    <div style={{width:44,height:44,borderRadius:10,overflow:"hidden",flexShrink:0,boxShadow:"var(--sh-xs)"}}><RImg recipe={r} style={{width:"100%",height:"100%"}}/></div>
+                  <div key={meal} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 14px",borderTop:"1px solid var(--sage-pale)",cursor:"pointer"}} onClick={()=>r.custom?editOwn(day,meal,r):setRecipeModal(r)}>
+                    <div style={{width:44,height:44,borderRadius:10,overflow:"hidden",flexShrink:0,boxShadow:"var(--sh-xs)"}}>{r.custom?<div style={{width:"100%",height:"100%",background:"var(--sage-pale)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>🍽️</div>:<RImg recipe={r} style={{width:"100%",height:"100%"}}/>}</div>
                     <div style={{flex:1,minWidth:0}}>
                       <div style={{fontWeight:600,fontSize:13,color:"var(--forest)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.title}</div>
-                      <Chip label={meal} sm/>
+                      <div style={{display:"flex",gap:4,alignItems:"center"}}><Chip label={meal} sm/>{r.custom&&<span style={{fontSize:10,color:"var(--mist)",fontWeight:600}}>Your own{r.ingredients?.length?` · ${r.ingredients.length} item${r.ingredients.length>1?"s":""}`:""}</span>}</div>
                     </div>
                     <button onClick={e=>{e.stopPropagation();clear(day,meal);}} style={{background:"none",border:"none",color:"var(--sage-lt)",fontSize:18,cursor:"pointer",flexShrink:0,lineHeight:1}}>×</button>
                   </div>
@@ -2743,17 +2759,39 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
 
       {/* Pick recipe sheet */}
       {picking&&(
-        <Sheet onClose={()=>setPicking(null)}>
+        <Sheet onClose={()=>{setPicking(null);setOwnMeal(null);}}>
           <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
             <div style={{padding:"14px 18px 12px",flexShrink:0}}>
               <div className="serif" style={{fontWeight:600,fontSize:20,color:"var(--forest)",marginBottom:12}}>{picking.meal} · {picking.day}</div>
               <div style={{display:"flex",gap:6,marginBottom:10,overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
                 {MEALS.map(m=><button key={m} onClick={()=>setPicking(p=>({...p,meal:m}))} style={{flexShrink:0,background:picking.meal===m?"var(--forest)":"var(--cream)",color:picking.meal===m?"#fff":"var(--ink)",border:"1px solid var(--sage-lt)",borderRadius:20,padding:"4px 13px",fontSize:11,fontWeight:700,cursor:"pointer",textTransform:"uppercase"}}>{m}</button>)}
               </div>
-              <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search recipes…"
-                style={{background:"var(--cream)",border:"1.5px solid var(--parchment)",borderRadius:12,padding:"10px 14px",fontSize:14,outline:"none",color:"var(--ink)",width:"100%"}}/>
+              {ownMeal?(
+                <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                  <input autoFocus value={ownMeal.title} onChange={e=>setOwnMeal(o=>({...o,title:e.target.value}))} onKeyDown={e=>e.key==="Enter"&&assignOwn(picking.day,picking.meal,ownMeal)} placeholder="What are you having? e.g. Leftovers, Eating out"
+                    style={{background:"var(--cream)",border:"1.5px solid var(--parchment)",borderRadius:12,padding:"10px 14px",fontSize:14,outline:"none",color:"var(--ink)",width:"100%"}}/>
+                  <textarea value={ownMeal.ingredients} onChange={e=>setOwnMeal(o=>({...o,ingredients:e.target.value}))} rows={3} placeholder={"Ingredients for the grocery list (optional, one per line)"}
+                    style={{background:"var(--cream)",border:"1.5px solid var(--parchment)",borderRadius:12,padding:"10px 14px",fontSize:13,outline:"none",color:"var(--ink)",width:"100%",resize:"vertical",fontFamily:"inherit"}}/>
+                  <div style={{display:"flex",gap:8}}>
+                    <button onClick={()=>setOwnMeal(null)} className="btn-ghost" style={{padding:"9px 14px",fontSize:13}}>Back</button>
+                    <button disabled={!ownMeal.title.trim()} onClick={()=>assignOwn(picking.day,picking.meal,ownMeal)} className="btn-primary" style={{flex:1,padding:"9px 14px",fontSize:13,borderRadius:12,opacity:ownMeal.title.trim()?1:.5}}>Add to {picking.meal}</button>
+                  </div>
+                </div>
+              ):(<>
+                <button onClick={()=>setOwnMeal({title:search.trim(),ingredients:""})} className="btn-ghost" style={{width:"100%",padding:"10px 14px",fontSize:13,marginBottom:10,borderRadius:12,textAlign:"left"}}>✏️ Your own meal{search.trim()?`: "${search.trim()}"`:" (not a recipe)"}</button>
+                <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search recipes…"
+                  style={{background:"var(--cream)",border:"1.5px solid var(--parchment)",borderRadius:12,padding:"10px 14px",fontSize:14,outline:"none",color:"var(--ink)",width:"100%"}}/>
+              </>)}
             </div>
-            <div style={{overflowY:"auto",padding:"0 16px 20px"}}>
+            {ownMeal&&pastOwn.length>0&&(
+              <div style={{overflowY:"auto",padding:"0 16px 20px"}}>
+                <div style={{fontSize:11,fontWeight:700,color:"var(--moss)",letterSpacing:"0.07em",textTransform:"uppercase",margin:"4px 0 8px"}}>Used before</div>
+                <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                  {pastOwn.map(m=><button key={m.title} onClick={()=>assignOwn(picking.day,picking.meal,m)} style={{background:"var(--cream)",border:"1px solid var(--sage-lt)",borderRadius:20,padding:"6px 13px",fontSize:12,fontWeight:600,cursor:"pointer",color:"var(--ink)"}}>🍽️ {m.title}</button>)}
+                </div>
+              </div>
+            )}
+            {!ownMeal&&<div style={{overflowY:"auto",padding:"0 16px 20px"}}>
               {searched.map(r=>(
                 <div key={r.id} onClick={()=>assign(picking.day,picking.meal,r.id)} style={{display:"flex",alignItems:"center",gap:13,padding:"11px 0",borderBottom:"1px solid var(--parchment)",cursor:"pointer"}}>
                   <div style={{width:52,height:52,borderRadius:13,overflow:"hidden",flexShrink:0,boxShadow:"var(--sh-xs)"}}><RImg recipe={r} style={{width:"100%",height:"100%"}}/></div>
@@ -2765,7 +2803,7 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
                 </div>
               ))}
               {searched.length===0&&<div style={{color:"var(--mist)",fontSize:14,textAlign:"center",paddingTop:30}}>No recipes found.</div>}
-            </div>
+            </div>}
           </div>
         </Sheet>
       )}
@@ -3655,7 +3693,7 @@ const HELP_SECTIONS=[
   {icon:"👨‍🍳",title:"Cook Mode",body:"Open any recipe and tap the big 'Start Cook Mode' button for a full-screen, step-by-step guide. Tap 🔊 Read aloud to hear the current step. Tap 🎙️ once to enable hands-free voice — it stays on until you tap again. Then just say a short command: 'next', 'back', 'repeat', 'what's next' (previews the next step without moving), or 'timer'. You can also prefix with 'Hey Fork' if you like. The screen stays awake while you cook (toggle in Settings)."},
   {icon:"⏱",title:"Timers",body:"Inside a recipe, tap the prep time or cook time chip to start a countdown timer. The timer banner shows at the top of the recipe. Tap Pause/Resume as needed. The banner turns amber when under 30 seconds and red when done."},
   {icon:"🛒",title:"Grocery List",body:"Open any recipe and tap '+ All' under Ingredients to add everything to your list, or tick individual ingredients and tap '+ Grocery' to add just those. The Grocery tab shows your full list. Tap items to check them off. Share the list via the 📤 button."},
-  {icon:"📅",title:"Meal Planner",body:"The Planner tab shows a weekly meal grid. Tap any slot to assign a recipe. Use the ‹ › arrows to navigate between weeks. Tap 'Grocery' to build a shopping list from all planned meals automatically."},
+  {icon:"📅",title:"Meal Planner",body:"The Planner tab shows a weekly meal grid. Tap any slot to assign a recipe, or choose 'Your own meal' to type in anything that isn't a recipe. Use the ‹ › arrows to navigate between weeks. Tap 'Grocery' to build a shopping list from all planned meals automatically."},
   {icon:"📷",title:"Ingredient Scanner",body:"Go to the Scan tab (camera icon). Take a photo of ingredients, a meal, or food packaging. AI will identify what it sees and estimate the total calories, protein, carbs, and fat. Tap '+ Add to Grocery List' to add identified ingredients."},
   {icon:"📗",title:"Cookbooks",body:"The Cookbooks tab lets you group recipes into named collections — e.g. 'Weeknight Dinners' or 'Meal Prep'. Create a cookbook, pick an icon, then add recipes to it. Tap a cookbook to browse its recipes and share it with others."},
   {icon:"📤",title:"Sharing",body:"Open any recipe and tap the 📤 Share button to share the recipe title, ingredients, and method via any app. On the Grocery tab the 📤 button shares your shopping list. Both fall back to clipboard copy if native sharing isn't available."},

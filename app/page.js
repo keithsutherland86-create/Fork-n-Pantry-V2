@@ -9,8 +9,9 @@ const APP_VERSION = "2.90";
 // Mark an entry `major:true` for a significant release — only those auto-pop the What's New
 // screen on open. Minor +0.01 pushes (major omitted) update the list silently.
 const CHANGELOG = [
-  { v:"2.90", title:"Sort recipes when planning", items:[
+  { v:"2.90", title:"Sort and filter recipes when planning", items:[
     "When you pick a recipe for the Planner you can now sort the list: newest, A–Z, favourites first, rating, recently cooked, not cooked lately, lowest calories or most protein",
+    "Filter the list by meal type — breakfast, lunch, dinner, snack or dessert — and each recipe shows its meal type",
     "The app remembers the sort you last used"
   ]},
   { v:"2.89", title:"Add your own meals to the planner", major:true, items:[
@@ -399,6 +400,7 @@ const tb=t=>{const k=Object.keys(TPAL).find(k=>(t||"").toLowerCase().includes(k)
 const tf=t=>{const k=Object.keys(TPAL).find(k=>(t||"").toLowerCase().includes(k));return k?TPAL[k][1]:"#1A2E1E";};
 const CAT_COLORS=["#3A5E42","#8C5E2A","#2A5E8C","#5E2A2A","#2A5E5E","#5E2A5E","#4A6E1A","#8C6E1A"];
 const MEALS=["Breakfast","Lunch","Dinner","Snack"];
+const MEAL_TYPES=["breakfast","lunch","dinner","snack","dessert"]; // recipe tags that say what kind of meal it is
 const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -2654,6 +2656,7 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
   const[weekOffset,setWeekOffset]=useState(0);
   const[ownMeal,setOwnMeal]=useState(null); // {title,ingredients} while typing your own meal
   const[pickSort,setPickSort]=useState(()=>{try{return localStorage.getItem("fnp_plan_sort")||"newest";}catch{return"newest";}});
+  const[pickType,setPickType]=useState("all");
   function changePickSort(v){setPickSort(v);try{localStorage.setItem("fnp_plan_sort",v);}catch{}}
 
   const weekKey=weekOffset===0?"":`w${weekOffset}_`;
@@ -2703,7 +2706,9 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
     calories:byNum(r=>num(r.nutrition?.calories),true),
     protein:byNum(r=>num(r.nutrition?.protein),false),
   };
-  const searched=[...(search?recipes.filter(r=>r.title?.toLowerCase().includes(search.toLowerCase())):recipes)].sort(PICK_SORTS[pickSort]||PICK_SORTS.newest);
+  const typesOf=r=>(r.tags||[]).map(t=>String(t).toLowerCase()).filter(t=>MEAL_TYPES.includes(t));
+  const typeCounts=Object.fromEntries(MEAL_TYPES.map(t=>[t,recipes.filter(r=>typesOf(r).includes(t)).length]));
+  const searched=[...(search?recipes.filter(r=>r.title?.toLowerCase().includes(search.toLowerCase())):recipes).filter(r=>pickType==="all"||typesOf(r).includes(pickType))].sort(PICK_SORTS[pickSort]||PICK_SORTS.newest);
   const plannedCount=DAYS.flatMap(d=>MEALS.map(m=>get(d,m))).filter(Boolean).length;
 
   return(
@@ -2815,6 +2820,14 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
                     <option value="protein">Most protein</option>
                   </select>
                 </div>
+                {MEAL_TYPES.some(t=>typeCounts[t]>0)&&(
+                  <div style={{display:"flex",gap:6,marginTop:10,overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
+                    {["all",...MEAL_TYPES.filter(t=>typeCounts[t]>0||pickType===t)].map(t=>{
+                      const on=pickType===t;
+                      return <button key={t} onClick={()=>setPickType(t)} style={{flexShrink:0,background:on?"var(--moss)":"transparent",color:on?"#fff":"var(--sage)",border:`1px solid ${on?"var(--moss)":"var(--sage-lt)"}`,borderRadius:20,padding:"4px 12px",fontSize:12,fontWeight:600,cursor:"pointer"}}>{t==="all"?"All types":`${t[0].toUpperCase()}${t.slice(1)} · ${typeCounts[t]}`}</button>;
+                    })}
+                  </div>
+                )}
               </>)}
             </div>
             {ownMeal&&pastOwn.length>0&&(
@@ -2834,13 +2847,13 @@ function PlannerTab({recipes,planner,setPlanner,onUpdate,books=[],onToggleBook,o
                     <div style={{display:"flex",gap:3,marginTop:3,alignItems:"center",flexWrap:"wrap"}}>
                       {r.fav&&<span style={{fontSize:11}}>❤️</span>}
                       {r.nutrition?.calories>0&&<span style={{fontSize:11,color:"var(--mist)",fontWeight:600}}>🔥 {Math.round(r.nutrition.calories)}{r.nutrition?.protein>0?` · ${Math.round(r.nutrition.protein)}g protein`:""}</span>}
-                      {(r.tags||[]).slice(0,2).map(t=><Chip key={t} label={t} sm/>)}
+                      {[...typesOf(r),...(r.tags||[]).filter(t=>!MEAL_TYPES.includes(String(t).toLowerCase()))].slice(0,Math.max(2,typesOf(r).length)).map(t=><Chip key={t} label={t} sm/>)}
                     </div>
                   </div>
                   <span style={{color:"var(--sage-lt)",fontSize:22}}>›</span>
                 </div>
               ))}
-              {searched.length===0&&<div style={{color:"var(--mist)",fontSize:14,textAlign:"center",paddingTop:30}}>No recipes found.</div>}
+              {searched.length===0&&<div style={{color:"var(--mist)",fontSize:14,textAlign:"center",paddingTop:30}}>No recipes found.{pickType!=="all"&&<> <button onClick={()=>setPickType("all")} style={{background:"none",border:"none",color:"var(--moss)",fontWeight:700,cursor:"pointer",fontSize:14}}>Show all types</button></>}</div>}
             </div>}
           </div>
         </Sheet>
